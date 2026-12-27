@@ -32,7 +32,7 @@ func checkEntryTextSize(text string) error {
 	return nil
 }
 
-func GetAddMemoryHandler(storage *MemoryStorage, prompts *ToolDefinitions) mcp.ToolHandlerFor[*AddMemoryParams, any] {
+func Make_AddMemoryHandler(storage *MemoryStorage, prompts *ToolDefinitions) mcp.ToolHandlerFor[*AddMemoryParams, any] {
 	return func(
 		ctx context.Context,
 		req *mcp.CallToolRequest,
@@ -85,7 +85,7 @@ type ListMemoriesParams struct {
 	Exclude *string `json:"exclude,omitempty" jsonschema:"Use this to filter out noise. If you are looking for food but want to avoid mentions of 'delivery', set this to 'delivery'."`
 }
 
-func GetListMemoriesHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*ListMemoriesParams, any] {
+func Make_ListMemoriesHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*ListMemoriesParams, any] {
 	return func(
 		ctx context.Context,
 		req *mcp.CallToolRequest,
@@ -130,7 +130,7 @@ type RemoveMemoryParams struct {
 	MemID RecordID `json:"mem_id" jsonschema:"The ID of the memory record to delete."`
 }
 
-func GetRemoveMemoryHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*RemoveMemoryParams, any] {
+func Make_RemoveMemoryHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*RemoveMemoryParams, any] {
 	return func(
 		ctx context.Context,
 		req *mcp.CallToolRequest,
@@ -157,7 +157,7 @@ type UpdateMemoryParams struct {
 	NewInfo string   `json:"new_info" jsonschema:"The new information to store in the record."`
 }
 
-func GetUpdateMemoryHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*UpdateMemoryParams, any] {
+func Make_UpdateMemoryHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*UpdateMemoryParams, any] {
 	return func(
 		ctx context.Context,
 		req *mcp.CallToolRequest,
@@ -186,8 +186,8 @@ type ChatSessionStartupResponse struct {
 	CurrentTime       string `json:"current_time"`
 	MemoryUtilization string `json:"memory_utilization"`
 	EditSummary       struct {
-		Count   int             `json:"count"`
-		Details []*MemoryRecord `json:"details"`
+		Count     int             `json:"count"`
+		LastEdits []*MemoryRecord `json:"last_edits"`
 	} `json:"edit_summary"`
 }
 
@@ -195,7 +195,7 @@ type ChatSessionStartupResponse struct {
 type EmptyParams struct {
 }
 
-func GetChatSessionStartupHandler(storage *MemoryStorage, maxRecentEdits int, maxSummaryLen int) mcp.ToolHandlerFor[*EmptyParams, *ChatSessionStartupResponse] {
+func Make_ChatSessionStartupHandler(storage *MemoryStorage, maxRecentEdits int, maxSummaryLen int) mcp.ToolHandlerFor[*EmptyParams, *ChatSessionStartupResponse] {
 	return func(
 		ctx context.Context,
 		req *mcp.CallToolRequest,
@@ -234,7 +234,7 @@ func GetChatSessionStartupHandler(storage *MemoryStorage, maxRecentEdits int, ma
 			100.0*float32(mem_count)/float32(storage.maxMemories),
 		)
 		result.EditSummary.Count = len(memories_sorted)
-		result.EditSummary.Details = memories_sorted
+		result.EditSummary.LastEdits = memories_sorted
 
 		// TODO: unsure if custom serialization/formatting would make things better or not
 		return nil, result, nil

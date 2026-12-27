@@ -64,27 +64,27 @@ func main() {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        tools.Startup.Name,
 		Description: tools.Startup.Description,
-	}, GetChatSessionStartupHandler(storage, int(*maxRecentEdits), int(*maxSummaryLength)))
+	}, Make_ChatSessionStartupHandler(storage, int(*maxRecentEdits), int(*maxSummaryLength)))
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        tools.Add.Name,
 		Description: tools.Add.Description,
-	}, GetAddMemoryHandler(storage, tools))
+	}, Make_AddMemoryHandler(storage, tools))
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        tools.List.Name,
 		Description: tools.List.Description,
-	}, GetListMemoriesHandler(storage))
+	}, Make_ListMemoriesHandler(storage))
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        tools.Remove.Name,
 		Description: tools.Remove.Description,
-	}, GetRemoveMemoryHandler(storage))
+	}, Make_RemoveMemoryHandler(storage))
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        tools.Update.Name,
 		Description: tools.Update.Description,
-	}, GetUpdateMemoryHandler(storage))
+	}, Make_UpdateMemoryHandler(storage))
 
 	// managing CORS rules
 	var cop = &http.CrossOriginProtection{}
