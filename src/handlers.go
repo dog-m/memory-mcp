@@ -46,7 +46,7 @@ func GetAddMemoryHandler(storage *MemoryStorage, prompts *ToolDefinitions) mcp.T
 			return nil, nil, err
 		}
 
-		if len(storage.memories) >= storage.maxMemories {
+		if storage.Count() >= storage.maxMemories {
 			return nil, nil, fmt.Errorf(
 				"Memory limit reached: %d/%d (full).\nTry using `%s` to remove stale memories or `%s` to update outdated ones.",
 				storage.maxMemories,
@@ -103,7 +103,8 @@ func GetListMemoriesHandler(storage *MemoryStorage) mcp.ToolHandlerFor[*ListMemo
 
 		// retrieve
 		memories := storage.GetAllRecords(func(rec *MemoryRecord) bool {
-			return filters.allowFilter(rec.Text) && !filters.denyFilter(rec.Text)
+			textLowercase := strings.ToLower(rec.Text)
+			return filters.allowFilter(textLowercase) && !filters.denyFilter(textLowercase)
 		})
 
 		// keeping things organized
@@ -204,13 +205,9 @@ func GetChatSessionStartupHandler(storage *MemoryStorage, maxRecentEdits int, ma
 		*ChatSessionStartupResponse,
 		error,
 	) {
-		mem_count := len(storage.memories)
-
-		// retrieve and order
-		memories_sorted := make([]*MemoryRecord, 0, mem_count)
-		for _, rec := range storage.memories {
-			memories_sorted = append(memories_sorted, rec)
-		}
+		// retrieve and order (GetAllRecords takes the read lock and returns a consistent snapshot)
+		memories_sorted := storage.GetAllRecords(nil)
+		mem_count := len(memories_sorted)
 		slices.SortStableFunc(memories_sorted, func(a, b *MemoryRecord) int {
 			return strings.Compare(a.LastUpdate, b.LastUpdate)
 		})

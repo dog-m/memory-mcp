@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"regexp/syntax"
+	"strings"
 
 	"github.com/redmatter/go-globre/v2"
 )
@@ -13,7 +14,7 @@ type SearchMatcher = func(string) bool
 func buildTextMatcher(pattern *string) (SearchMatcher, error) {
 	// note: any number of consecutive "*", ie. "**", are treated like a single one, thus no filtering required
 	r_patt := globre.RegexFromGlob(
-		*pattern,
+		strings.ToLower(*pattern),          // TODO: might there be some issues with certain alphabets?
 		globre.ExtendedSyntaxEnabled(true), // allow "[0-9]", "{apple,banana}" and "?"
 		globre.GlobStarEnabled(false),      // simplify the function of "*" as just "anything" (same as "**")
 		globre.WithDelimiter('.'),          // split using basic punctuation (ignored)
@@ -53,12 +54,8 @@ func formatParserError(err error) error {
 	}
 }
 
-var MATCH_ALL SearchMatcher = func(string) bool {
-	return true
-}
-var MATCH_NONE SearchMatcher = func(string) bool {
-	return false
-}
+var MATCH_ALL SearchMatcher = func(string) bool { return true }
+var MATCH_NONE SearchMatcher = func(string) bool { return false }
 
 type SearchFilterPair struct {
 	allowFilter SearchMatcher

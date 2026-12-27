@@ -19,7 +19,7 @@ type RecordID string
 const TIMESTAMP_FORMAT = "2006-01-02 15:04:05 MST"
 const RECORD_FILENAME_FORMAT = "mem-%s.json"
 
-var RECORD_FILENAME_MATCHER = regexp.MustCompile("mem-[0-9A-Za-z_-]+.json")
+var RECORD_FILENAME_MATCHER = regexp.MustCompile(`^mem-[0-9A-Za-z_-]+\.json$`)
 
 type MemoryRecord struct {
 	ID         RecordID `json:"id"`
@@ -55,8 +55,10 @@ func StorageInit(dataPath string, maxMemories int) (*MemoryStorage, error) {
 		maxMemories: maxMemories,
 	}
 
-	if err := storage.loadAll(); err != nil {
+	if loaded, err := storage.loadAll(); err != nil {
 		return nil, err
+	} else {
+		log.Printf("Loaded %d memory entries", loaded)
 	}
 
 	return storage, nil
@@ -88,12 +90,12 @@ func saveMemoryRecord(rec *MemoryRecord, dataPath string) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-func (storage *MemoryStorage) loadAll() error {
-	loaded := 0
+func (storage *MemoryStorage) loadAll() (loaded uint, err error) {
+	loaded = 0
 
-	err := filepath.WalkDir(storage.dataPath, func(path string, info fs.DirEntry, err error) error {
+	err = filepath.WalkDir(storage.dataPath, func(path string, info fs.DirEntry, err error) error {
 		if err == nil {
-			if !info.IsDir() && RECORD_FILENAME_MATCHER.MatchString(path) {
+			if !info.IsDir() && RECORD_FILENAME_MATCHER.MatchString(info.Name()) {
 				if rec, err := loadMemoryRecord(path); err == nil {
 					storage.memories[rec.ID] = rec
 					loaded++
@@ -103,14 +105,18 @@ func (storage *MemoryStorage) loadAll() error {
 		return nil
 	})
 
-	// TODO: unused? return?
-	log.Printf("Loaded %d memory entries", loaded)
-	return err
+	return loaded, err
 }
 
-func getTimestamp() time.Time {
-	return time.Now()
+func (storage *MemoryStorage) Count() int {
+	storage.mu.RLock()
+	defer storage.mu.RUnlock()
+
+	return len(storage.memories)
 }
+
+// using variable for testability
+var getTimestamp = func() time.Time { return time.Now() }
 
 const (
 	LCG_multiplier = uint64(0x5851f42d4c957f2d)
@@ -163,7 +169,7 @@ func (storage *MemoryStorage) GetAllRecords(filter RecordFilter) []*MemoryRecord
 
 	list := make([]*MemoryRecord, 0, len(storage.memories))
 	for _, rec := range storage.memories {
-		if filter(rec) {
+		if filter == nil || filter(rec) {
 			list = append(list, rec)
 		}
 	}
