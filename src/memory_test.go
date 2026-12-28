@@ -7,43 +7,50 @@ import (
 	"time"
 )
 
-// --- timestampToId tests ---
+// --- RngState / TimestampToGenerator tests ---
 
-func TestTimestampToId_Deterministic(t *testing.T) {
+func TestTimestampToGenerator_Deterministic(t *testing.T) {
 	ts := int64(1700000000000)
-	id1 := timestampToId(ts)
-	id2 := timestampToId(ts)
+	id1 := TimestampToGenerator(ts).ToString()
+	id2 := TimestampToGenerator(ts).ToString()
 	if id1 != id2 {
 		t.Errorf("same timestamp produced different IDs: %q vs %q", id1, id2)
 	}
 }
 
-func TestTimestampToId_SameIdCollision(t *testing.T) {
-	// Two requests in the same millisecond produce the same ID
-	ts := int64(1609459200000)
-	id := timestampToId(ts)
-	if len(id) != 11 {
-		t.Errorf("expected ID length 11, got %d", len(id))
-	}
-	// Verify collision
-	id2 := timestampToId(ts)
-	if id != id2 {
-		t.Error("same timestamp should produce same ID (collision by design)")
+func TestRngState_NextAdvances(t *testing.T) {
+	rng := TimestampToGenerator(1609459200000)
+	first := rng.ToString()
+	second := rng.Next().ToString()
+	if first == second {
+		t.Errorf("Next() did not advance the generator: both produced %q", first)
 	}
 }
 
-func TestTimestampToId_DifferentTimestamps(t *testing.T) {
-	id1 := timestampToId(1000)
-	id2 := timestampToId(2000)
-	if id1 == id2 {
-		t.Error("different timestamps should produce different IDs (ideally)")
+func TestRngState_DistinctSequence(t *testing.T) {
+	rng := TimestampToGenerator(1609459200000)
+	seen := make(map[string]bool)
+	for range 1000 {
+		id := rng.Next().ToString()
+		if seen[id] {
+			t.Fatalf("ID %q repeated within 1000 LCG steps", id)
+		}
+		seen[id] = true
 	}
 }
 
-func TestTimestampToId_NoPadding(t *testing.T) {
-	// Ensure padding characters are truncated
+func TestRngState_IDLength(t *testing.T) {
 	for i := range int64(100) {
-		id := timestampToId(i * 1000000)
+		id := TimestampToGenerator(i * 1000000).ToString()
+		if len(id) != 11 {
+			t.Errorf("expected ID length 11, got %d (%q)", len(id), id)
+		}
+	}
+}
+
+func TestRngState_NoPadding(t *testing.T) {
+	for i := range int64(100) {
+		id := TimestampToGenerator(i * 1000000).ToString()
 		for _, ch := range id {
 			if ch == '=' {
 				t.Errorf("ID %q contains padding character '='", id)
@@ -52,14 +59,111 @@ func TestTimestampToId_NoPadding(t *testing.T) {
 	}
 }
 
-func TestTimestampToId_Base64UrlChars(t *testing.T) {
-	id := timestampToId(1700000000000)
+func TestRngState_Base64UrlChars(t *testing.T) {
+	id := TimestampToGenerator(1700000000000).ToString()
 	for _, ch := range id {
 		ok := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
 			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_'
 		if !ok {
 			t.Errorf("ID %q contains invalid base64url character: %q", id, ch)
 		}
+	}
+}
+
+func TestTimestampToGenerator_DifferentTimestamps(t *testing.T) {
+	id1 := TimestampToGenerator(1000).ToString()
+	id2 := TimestampToGenerator(2000).ToString()
+	if id1 == id2 {
+		t.Error("different timestamps should produce different IDs")
+	}
+}
+
+// --- AddRecord ID collision-avoidance tests ---
+
+func TestAddRecord_SameMillisecondDistinctIDs(t *testing.T) {
+	dir := t.TempDir()
+	storage, err := StorageInit(dir, 10)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	fixed := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	orig := getTimestamp
+	getTimestamp = func() time.Time { return fixed }
+	defer func() { getTimestamp = orig }()
+
+	rec1, err := storage.AddRecord("first memory")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	rec2, err := storage.AddRecord("second memory")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if rec1.ID == rec2.ID {
+		t.Errorf("same-millisecond records got identical IDs: %q", rec1.ID)
+	}
+	if storage.Count() != 2 {
+		t.Errorf("expected 2 records, got %d", storage.Count())
+	}
+	for _, rec := range []*MemoryRecord{rec1, rec2} {
+		path := filepath.Join(dir, "mem-"+string(rec.ID)+".json")
+		if _, err := os.ReadFile(path); err != nil {
+			t.Errorf("expected file for record %q on disk: %v", rec.ID, err)
+		}
+	}
+}
+
+func TestAddRecord_BurstUniqueIDs(t *testing.T) {
+	dir := t.TempDir()
+	storage, err := StorageInit(dir, 5000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	const n = 500
+	seen := make(map[RecordID]bool)
+	for i := range n {
+		rec, err := storage.AddRecord("entry")
+		if err != nil {
+			t.Fatalf("unexpected error at iteration %d: %v", i, err)
+		}
+		if seen[rec.ID] {
+			t.Fatalf("duplicate ID %q at iteration %d", rec.ID, i)
+		}
+		seen[rec.ID] = true
+	}
+	if storage.Count() != n {
+		t.Errorf("expected %d records, got %d", n, storage.Count())
+	}
+}
+
+func TestAddRecord_AttemptExhaustionFailsLoudly(t *testing.T) {
+	dir := t.TempDir()
+	storage, err := StorageInit(dir, ADD_RECORD_ATTEMPTS+10)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	fixed := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	orig := getTimestamp
+	getTimestamp = func() time.Time { return fixed }
+	defer func() { getTimestamp = orig }()
+
+	// fill the entire same-millisecond ID sequence
+	for range ADD_RECORD_ATTEMPTS {
+		if _, err := storage.AddRecord("entry"); err != nil {
+			t.Fatalf("unexpected error while filling: %v", err)
+		}
+	}
+
+	// the next one must return an error, not silently overwrite
+	if _, err := storage.AddRecord("overflow"); err == nil {
+		t.Error("expected an error when the ID sequence is exhausted, got nil")
+	}
+	if storage.Count() != ADD_RECORD_ATTEMPTS {
+		t.Errorf("expected %d records, got %d", ADD_RECORD_ATTEMPTS, storage.Count())
 	}
 }
 

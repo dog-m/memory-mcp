@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -11,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
-	"time"
 )
 
 type RecordID string
@@ -115,42 +112,39 @@ func (storage *MemoryStorage) Count() int {
 	return len(storage.memories)
 }
 
-// using variable for testability
-var getTimestamp = func() time.Time { return time.Now() }
-
-const (
-	LCG_multiplier = uint64(0x5851f42d4c957f2d)
-	LCG_const      = uint64(0x14057b7ef767814f)
-)
-
-func timestampToId(timestamp int64) RecordID {
-	// simple Linear Congruential Generator
-	id := uint64(timestamp)
-	id = LCG_multiplier*id + LCG_const
-
-	// convert
-	buff := make([]byte, 64/8)
-	binary.LittleEndian.PutUint64(buff, id)
-	value := base64.URLEncoding.EncodeToString(buff)
-
-	// truncate '=' padding at the end
-	return RecordID(value[:11])
-}
+const ADD_RECORD_ATTEMPTS int = 100 // is this reasonable?
 
 func (storage *MemoryStorage) AddRecord(text string) (*MemoryRecord, error) {
 	storage.mu.Lock()
 	defer storage.mu.Unlock()
 
+	// generate record ID
 	now := getTimestamp()
 	now_str := now.Format(TIMESTAMP_FORMAT)
+	rng := TimestampToGenerator(now.UnixMilli())
+	id_found, id := false, RecordID(rng.ToString())
 
+	for range ADD_RECORD_ATTEMPTS {
+		if _, exists := storage.memories[id]; exists {
+			id = RecordID(rng.Next().ToString())
+		} else {
+			id_found = true
+			break
+		}
+	}
+	if !id_found {
+		return nil, fmt.Errorf("Unable to assign record ID, please try again later")
+	}
+
+	// create the complete record
 	record := &MemoryRecord{
-		ID:         timestampToId(now.UnixMilli()),
+		ID:         id,
 		CreatedAt:  now_str,
 		LastUpdate: now_str,
 		Text:       text,
 	}
 
+	// store to disk
 	if err := saveMemoryRecord(record, storage.dataPath); err != nil {
 		return nil, err
 	}
